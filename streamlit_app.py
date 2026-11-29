@@ -182,12 +182,14 @@ DEFAULT_ADMIN_PIN = "1234"
 LIVE_APP_URL = "https://iot-smart-energy-monitoring-system-app-ll9eogusavugx8scs5x6qj.streamlit.app/"
 CAT_TZ = datetime.timezone(datetime.timedelta(hours=2))
 
-# Stepped Residential Tariff Bands (ZETDC Inclining Block Structure)
+# ZETDC Stepped Residential Tariff Bands (Incl. 6% Rural Electrification Agency Levy)
 TARIFF_BANDS = [
-    {"band": 1, "name": "Band 1 (0–50 kWh Lifeline)", "min": 0.0, "max": 50.0, "rate": 0.05},
-    {"band": 2, "name": "Band 2 (51–200 kWh Standard)", "min": 50.0, "max": 200.0, "rate": 0.11},
-    {"band": 3, "name": "Band 3 (201–300 kWh Upper)", "min": 200.0, "max": 300.0, "rate": 0.14},
-    {"band": 4, "name": "Band 4 (>300 kWh Peak)", "min": 300.0, "max": float("inf"), "rate": 0.17},
+    {"band": 1, "name": "Band 1 (1–50 units)", "min": 0.0, "max": 50.0, "base_usd": 0.0800, "rate": 0.0848, "zig": "ZiG 2.2371"},
+    {"band": 2, "name": "Band 2 (51–100 units)", "min": 50.0, "max": 100.0, "base_usd": 0.0900, "rate": 0.0954, "zig": "ZiG 2.5167"},
+    {"band": 3, "name": "Band 3 (101–200 units)", "min": 100.0, "max": 200.0, "base_usd": 0.1600, "rate": 0.1696, "zig": "ZiG 4.4741"},
+    {"band": 4, "name": "Band 4 (201–300 units)", "min": 200.0, "max": 300.0, "base_usd": 0.2300, "rate": 0.2438, "zig": "ZiG 6.4316"},
+    {"band": 5, "name": "Band 5 (301–400 units)", "min": 300.0, "max": 400.0, "base_usd": 0.2500, "rate": 0.2650, "zig": "ZiG 6.9909"},
+    {"band": 6, "name": "Band 6 (401+ units)", "min": 400.0, "max": float("inf"), "base_usd": 0.2600, "rate": 0.2756, "zig": "—"},
 ]
 
 
@@ -204,21 +206,27 @@ def compute_stepped_tariff(kwh_used: float):
     band_cost = units_in_band * b["rate"]
     total_cost += band_cost
     breakdown.append({
-        "Tariff Block": b["name"],
-        "Rate ($/kWh)": f"${b['rate']:.2f}",
+        "Consumption Band": b["name"],
+        "Price (USD)": f"${b['base_usd']:.4f}",
+        "Price incl. 6% REA (USD)": f"${b['rate']:.4f}",
+        "Price incl. 6% REA (ZiG)": b["zig"],
         "Units Used (kWh)": round(units_in_band, 3),
         "Block Cost ($)": round(band_cost, 2),
     })
     rem = max(0.0, rem - units_in_band)
 
-  if kwh_used < 50.0:
-    active_band, active_rate = 1, 0.05
-  elif kwh_used < 200.0:
-    active_band, active_rate = 2, 0.11
-  elif kwh_used < 300.0:
-    active_band, active_rate = 3, 0.14
+  if kwh_used <= 50.0:
+    active_band, active_rate = 1, 0.0848
+  elif kwh_used <= 100.0:
+    active_band, active_rate = 2, 0.0954
+  elif kwh_used <= 200.0:
+    active_band, active_rate = 3, 0.1696
+  elif kwh_used <= 300.0:
+    active_band, active_rate = 4, 0.2438
+  elif kwh_used <= 400.0:
+    active_band, active_rate = 5, 0.2650
   else:
-    active_band, active_rate = 4, 0.17
+    active_band, active_rate = 6, 0.2756
 
   return round(total_cost, 2), active_band, active_rate, breakdown
 
@@ -265,12 +273,12 @@ def get_shared_state():
           "phase": 0.000,
           "kwh": 0.00,
           "units": 100.00,
-          "days": 24,
-          "credit": 8.00,
-          "cost": 0.00,
-          "band": 1,
-          "rate": 0.05,
-          "sec": 0,
+      "days": 24,
+      "credit": 9.01,
+      "cost": 0.00,
+      "band": 1,
+      "rate": 0.0848,
+      "sec": 0,
           "ref": 0,
           "lit": 0,
           "wh": 0,
@@ -321,8 +329,9 @@ def send_monthly_statement_email(reason: str = "Scheduled Pre-Reset Monthly Stat
   for row in breakdown:
     band_rows_html += (
         f"<tr>"
-        f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Tariff Block']}</td>"
-        f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Rate ($/kWh)']}</td>"
+        f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Consumption Band']}</td>"
+        f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Price (USD)']}</td>"
+        f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Price incl. 6% REA (USD)']} ({row['Price incl. 6% REA (ZiG)']})</td>"
         f"<td style='padding:8px; border:1px solid #cbd5e1;'>{row['Units Used (kWh)']:.3f} kWh</td>"
         f"<td style='padding:8px; border:1px solid #cbd5e1;'><b>${row['Block Cost ($)']:.2f}</b></td>"
         f"</tr>"
@@ -385,17 +394,18 @@ def send_monthly_statement_email(reason: str = "Scheduled Pre-Reset Monthly Stat
             </td>
             <td style="padding: 12px; background: #f8fafc; border: 1px solid #cbd5e1;">
               <div style="font-size: 12px; color: #475569;">REMAINING CREDIT / ACTIVE BAND</div>
-              <div style="font-size: 18px; font-weight: bold; color: #0f172a;">${credit_val:.2f} (Band {active_band} @ ${active_rate:.2f}/kWh)</div>
+              <div style="font-size: 18px; font-weight: bold; color: #0f172a;">${credit_val:.2f} (Band {active_band} @ ${active_rate:.4f}/kWh)</div>
             </td>
           </tr>
         </table>
 
-        <h3 style="color: #1b5299; font-size: 15px; margin-top: 20px;">🧾 ZETDC Stepped Tariff Breakdown</h3>
+        <h3 style="color: #1b5299; font-size: 15px; margin-top: 20px;">🧾 ZETDC Stepped Tariff Breakdown (Incl. 6% REA)</h3>
         <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
           <thead>
             <tr style="background: #1b5299; color: #ffffff;">
-              <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Tariff Block</th>
-              <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Rate</th>
+              <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Consumption Band</th>
+              <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Price (USD)</th>
+              <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Incl. 6% REA</th>
               <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Units Used</th>
               <th style="padding: 8px; text-align: left; border: 1px solid #1b5299;">Cost</th>
             </tr>
@@ -419,7 +429,7 @@ def send_monthly_statement_email(reason: str = "Scheduled Pre-Reset Monthly Stat
         </table>
 
         <p style="font-size: 12px; color: #64748b; margin-top: 20px;">
-          Note: Your monthly consumption counter automatically resets to 0.000 kWh (Band 1 @ $0.05/kWh) at 00:00 CAT on the 1st of the new month while preserving your remaining prepaid kWh balance ({units_rem:.2f} kWh).
+          Note: Your monthly consumption counter automatically resets to 0.000 kWh (Band 1 @ $0.0848/kWh) at 00:00 CAT on the 1st of the new month while preserving your remaining prepaid kWh balance ({units_rem:.2f} kWh).
         </p>
       </div>
     </div>
@@ -813,7 +823,7 @@ def render_active_page(active_page):
             <div class="dwin-subcard">
                 <div class="card-label">💰 Cost</div>
                 <div class="card-value-red">${cost_display:.2f}</div>
-                <div class="card-note">Active: Band {band_display} (${rate_display:.2f}/kWh)</div>
+                <div class="card-note">Active: Band {band_display} (${rate_display:.4f}/kWh)</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -829,7 +839,7 @@ def render_active_page(active_page):
       st.markdown(
           f"""
           <div class="tariff-pill">
-              📊 <b>Stepped Tariff Tier:</b> Band {band_display} (${rate_display:.2f}/kWh) &nbsp;|&nbsp;
+              📊 <b>Stepped Tariff Tier:</b> Band {band_display} (${rate_display:.4f}/kWh incl. 6% REA) &nbsp;|&nbsp;
               <b>{active_cycle_label} Usage:</b> {kwh_used:.3f} kWh &nbsp;|&nbsp; {email_badge}
           </div>
           """,
@@ -1282,7 +1292,7 @@ def render_active_page(active_page):
         st.caption(
             "Auto-resets on the 1st of every month (CAT UTC+2). Clicking Reset"
             " emails your final monthly statement first (if enabled), then resets"
-            " back to Band 1 ($0.05/kWh) while preserving remaining kWh units."
+            " back to Band 1 ($0.0848/kWh incl. 6% REA) while preserving remaining kWh units."
         )
       with s2b_ctrl:
         if st.button(
@@ -1295,7 +1305,7 @@ def render_active_page(active_page):
           mqtt_client.publish(TOPIC_SETTINGS, "reset_month")
           shared_state["daily_kwh"] = {}
           shared_state["last_kwh"] = 0.0
-          st.success("Billing cycle reset to Band 1 ($0.05/kWh)!")
+          st.success("Billing cycle reset to Band 1 ($0.0848/kWh)!")
 
       st.markdown(
           "<hr style='border-color: rgba(255,255,255,0.35);'>",
